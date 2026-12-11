@@ -1,0 +1,353 @@
+VirtNet: 10 nodes up (threads), monitor on TCP 9000
+
+==================================================================
+ STEP 1 - Distance-vector routing converges (update every 1000 ms)
+==================================================================
+   * R2  ROUTE 192.168.1.0/24 learned via 10.0.12.1 metric 1
+   * R2  ROUTE 10.0.13.0/30 learned via 10.0.12.1 metric 1
+   * R3  ROUTE 192.168.1.0/24 learned via 10.0.13.1 metric 1
+   * R3  ROUTE 10.0.12.0/30 learned via 10.0.13.1 metric 1
+   * R1  ROUTE 192.168.2.0/24 learned via 10.0.12.2 metric 1
+   * R1  ROUTE 10.0.23.0/30 learned via 10.0.12.2 metric 1
+   * R3  ROUTE 192.168.2.0/24 learned via 10.0.23.1 metric 1
+   * R1  ROUTE 192.168.3.0/24 learned via 10.0.13.2 metric 1
+   * R2  ROUTE 192.168.3.0/24 learned via 10.0.23.2 metric 1
+
+virtnet> routes R1
+[R1] Routing table of R1
+[R1]   C  192.168.1.0/24     directly connected   dev eth0  metric 0
+[R1]   R  192.168.2.0/24     via 10.0.12.2        dev eth1  metric 1
+[R1]   R  192.168.3.0/24     via 10.0.13.2        dev eth2  metric 1
+[R1]   C  10.0.12.0/30       directly connected   dev eth1  metric 0
+[R1]   C  10.0.13.0/30       directly connected   dev eth2  metric 0
+[R1]   R  10.0.23.0/30       via 10.0.12.2        dev eth1  metric 1
+
+virtnet> routes R3
+[R3] Routing table of R3
+[R3]   R  192.168.1.0/24     via 10.0.13.1        dev eth1  metric 1
+[R3]   R  192.168.2.0/24     via 10.0.23.1        dev eth2  metric 1
+[R3]   C  192.168.3.0/24     directly connected   dev eth0  metric 0
+[R3]   R  10.0.12.0/30       via 10.0.13.1        dev eth1  metric 1
+[R3]   C  10.0.13.0/30       directly connected   dev eth1  metric 0
+[R3]   C  10.0.23.0/30       directly connected   dev eth2  metric 0
+
+==================================================================
+ STEP 2 - ping h4.virt from H1: DNS gateway lookup, ARP, hop-by-hop forwarding, TTL decrement
+==================================================================
+
+virtnet> trace arp icmp udp fwd
+trace: [udp, fwd, icmp, arp]
+
+virtnet> ping H1 h4.virt 2
+   ~ H1.eth0 : ARP who-has 192.168.1.1 tell 192.168.1.10  [02:00:00:00:01:00 > FF:FF:FF:FF:FF:FF]
+   ~ SW1.p2 : ARP who-has 192.168.1.1 tell 192.168.1.10  [02:00:00:00:01:00 > FF:FF:FF:FF:FF:FF]
+   ~ SW1.p3 : ARP who-has 192.168.1.1 tell 192.168.1.10  [02:00:00:00:01:00 > FF:FF:FF:FF:FF:FF]
+   . R1 arp: cache: 192.168.1.10 is-at 02:00:00:00:01:00
+   ~ R1.eth0 : ARP reply 192.168.1.1 is-at 02:00:00:00:08:00  [02:00:00:00:08:00 > 02:00:00:00:01:00]
+   . H1 arp: cache: 192.168.1.1 is-at 02:00:00:00:08:00
+   ~ H1.eth0 : UDP 192.168.1.10 > 192.168.2.1 ttl=64 ports 40000>53  [02:00:00:00:01:00 > 02:00:00:00:08:00]
+   ~ SW1.p1 : ARP reply 192.168.1.1 is-at 02:00:00:00:08:00  [02:00:00:00:08:00 > 02:00:00:00:01:00]
+   ~ SW1.p3 : UDP 192.168.1.10 > 192.168.2.1 ttl=64 ports 40000>53  [02:00:00:00:01:00 > 02:00:00:00:08:00]
+   . R1 fwd: 192.168.1.10 > 192.168.2.1 ttl=63 matched 192.168.2.0/24 -> eth1 via 10.0.12.2
+   ~ R1.eth1 : ARP who-has 10.0.12.2 tell 10.0.12.1  [02:00:00:00:08:01 > FF:FF:FF:FF:FF:FF]
+   . R2 arp: cache: 10.0.12.1 is-at 02:00:00:00:08:01
+   ~ R2.eth1 : ARP reply 10.0.12.2 is-at 02:00:00:00:09:01  [02:00:00:00:09:01 > 02:00:00:00:08:01]
+   . R1 arp: cache: 10.0.12.2 is-at 02:00:00:00:09:01
+   ~ R1.eth1 : UDP 192.168.1.10 > 192.168.2.1 ttl=63 ports 40000>53  [02:00:00:00:08:01 > 02:00:00:00:09:01]
+   * R2  DNS   query h4.virt from 192.168.1.10 -> 192.168.3.10
+   . R1 fwd: 10.0.12.2 > 192.168.1.10 ttl=63 matched 192.168.1.0/24 -> eth0 via 192.168.1.10
+   ~ R1.eth0 : UDP 10.0.12.2 > 192.168.1.10 ttl=63 ports 53>40000  [02:00:00:00:08:00 > 02:00:00:00:01:00]
+   ~ R2.eth1 : UDP 10.0.12.2 > 192.168.1.10 ttl=64 ports 53>40000  [02:00:00:00:09:01 > 02:00:00:00:08:01]
+   ~ SW1.p1 : UDP 10.0.12.2 > 192.168.1.10 ttl=63 ports 53>40000  [02:00:00:00:08:00 > 02:00:00:00:01:00]
+   * H1  DNS   resolved h4.virt = 192.168.3.10 (cached)
+[H1] PING h4.virt (192.168.3.10) 32 bytes of data
+   ~ H1.eth0 : ICMP echo-request 192.168.1.10 > 192.168.3.10 ttl=64  [02:00:00:00:01:00 > 02:00:00:00:08:00]
+   . R3 arp: cache: 10.0.13.1 is-at 02:00:00:00:08:02
+   ~ R3.eth1 : ARP reply 10.0.13.2 is-at 02:00:00:00:0A:01  [02:00:00:00:0A:01 > 02:00:00:00:08:02]
+   ~ SW1.p3 : ICMP echo-request 192.168.1.10 > 192.168.3.10 ttl=64  [02:00:00:00:01:00 > 02:00:00:00:08:00]
+   . R1 fwd: 192.168.1.10 > 192.168.3.10 ttl=63 matched 192.168.3.0/24 -> eth2 via 10.0.13.2
+   ~ R1.eth2 : ARP who-has 10.0.13.2 tell 10.0.13.1  [02:00:00:00:08:02 > FF:FF:FF:FF:FF:FF]
+   . R1 arp: cache: 10.0.13.2 is-at 02:00:00:00:0A:01
+   ~ R1.eth2 : ICMP echo-request 192.168.1.10 > 192.168.3.10 ttl=63  [02:00:00:00:08:02 > 02:00:00:00:0A:01]
+   . R3 fwd: 192.168.1.10 > 192.168.3.10 ttl=62 matched 192.168.3.0/24 -> eth0 via 192.168.3.10
+   ~ R3.eth0 : ARP who-has 192.168.3.10 tell 192.168.3.1  [02:00:00:00:0A:00 > FF:FF:FF:FF:FF:FF]
+   ~ SW3.p1 : ARP who-has 192.168.3.10 tell 192.168.3.1  [02:00:00:00:0A:00 > FF:FF:FF:FF:FF:FF]
+   . H4 arp: cache: 192.168.3.1 is-at 02:00:00:00:0A:00
+   ~ H4.eth0 : ARP reply 192.168.3.10 is-at 02:00:00:00:04:00  [02:00:00:00:04:00 > 02:00:00:00:0A:00]
+   ~ SW3.p2 : ARP reply 192.168.3.10 is-at 02:00:00:00:04:00  [02:00:00:00:04:00 > 02:00:00:00:0A:00]
+   . R3 arp: cache: 192.168.3.10 is-at 02:00:00:00:04:00
+   ~ R3.eth0 : ICMP echo-request 192.168.1.10 > 192.168.3.10 ttl=62  [02:00:00:00:0A:00 > 02:00:00:00:04:00]
+   ~ SW3.p1 : ICMP echo-request 192.168.1.10 > 192.168.3.10 ttl=62  [02:00:00:00:0A:00 > 02:00:00:00:04:00]
+   . H4 icmp: echo request from 192.168.1.10 -> sending echo reply
+   ~ H4.eth0 : ICMP echo-reply 192.168.3.10 > 192.168.1.10 ttl=64  [02:00:00:00:04:00 > 02:00:00:00:0A:00]
+   ~ SW3.p2 : ICMP echo-reply 192.168.3.10 > 192.168.1.10 ttl=64  [02:00:00:00:04:00 > 02:00:00:00:0A:00]
+   . R3 fwd: 192.168.3.10 > 192.168.1.10 ttl=63 matched 192.168.1.0/24 -> eth1 via 10.0.13.1
+   ~ R3.eth1 : ICMP echo-reply 192.168.3.10 > 192.168.1.10 ttl=63  [02:00:00:00:0A:01 > 02:00:00:00:08:02]
+   ~ SW1.p1 : ICMP echo-reply 192.168.3.10 > 192.168.1.10 ttl=62  [02:00:00:00:08:00 > 02:00:00:00:01:00]
+   . R1 fwd: 192.168.3.10 > 192.168.1.10 ttl=62 matched 192.168.1.0/24 -> eth0 via 192.168.1.10
+   ~ R1.eth0 : ICMP echo-reply 192.168.3.10 > 192.168.1.10 ttl=62  [02:00:00:00:08:00 > 02:00:00:00:01:00]
+[H1] Reply from 192.168.3.10: seq=1 ttl=62 time=7.12 ms
+   ~ H1.eth0 : ICMP echo-request 192.168.1.10 > 192.168.3.10 ttl=64  [02:00:00:00:01:00 > 02:00:00:00:08:00]
+   ~ SW1.p3 : ICMP echo-request 192.168.1.10 > 192.168.3.10 ttl=64  [02:00:00:00:01:00 > 02:00:00:00:08:00]
+   . R1 fwd: 192.168.1.10 > 192.168.3.10 ttl=63 matched 192.168.3.0/24 -> eth2 via 10.0.13.2
+   ~ R1.eth2 : ICMP echo-request 192.168.1.10 > 192.168.3.10 ttl=63  [02:00:00:00:08:02 > 02:00:00:00:0A:01]
+   . R3 fwd: 192.168.1.10 > 192.168.3.10 ttl=62 matched 192.168.3.0/24 -> eth0 via 192.168.3.10
+   ~ R3.eth0 : ICMP echo-request 192.168.1.10 > 192.168.3.10 ttl=62  [02:00:00:00:0A:00 > 02:00:00:00:04:00]
+   ~ SW3.p1 : ICMP echo-request 192.168.1.10 > 192.168.3.10 ttl=62  [02:00:00:00:0A:00 > 02:00:00:00:04:00]
+   . H4 icmp: echo request from 192.168.1.10 -> sending echo reply
+   ~ H4.eth0 : ICMP echo-reply 192.168.3.10 > 192.168.1.10 ttl=64  [02:00:00:00:04:00 > 02:00:00:00:0A:00]
+   . R3 fwd: 192.168.3.10 > 192.168.1.10 ttl=63 matched 192.168.1.0/24 -> eth1 via 10.0.13.1
+   ~ R3.eth1 : ICMP echo-reply 192.168.3.10 > 192.168.1.10 ttl=63  [02:00:00:00:0A:01 > 02:00:00:00:08:02]
+   . R1 fwd: 192.168.3.10 > 192.168.1.10 ttl=62 matched 192.168.1.0/24 -> eth0 via 192.168.1.10
+   ~ R1.eth0 : ICMP echo-reply 192.168.3.10 > 192.168.1.10 ttl=62  [02:00:00:00:08:00 > 02:00:00:00:01:00]
+   ~ SW3.p2 : ICMP echo-reply 192.168.3.10 > 192.168.1.10 ttl=64  [02:00:00:00:04:00 > 02:00:00:00:0A:00]
+[H1] Reply from 192.168.3.10: seq=2 ttl=62 time=8.49 ms
+[H1] --- h4.virt ping statistics: 2 sent, 2 received, 0% loss
+
+virtnet> trace off
+trace: off
+
+virtnet> arp H1
+[H1] ARP cache of H1 (1 entries)
+[H1]   192.168.1.1  02:00:00:00:08:00  age 0s
+
+==================================================================
+ STEP 3 - traceroute (TTL 1,2,3... and ICMP Time Exceeded from each router)
+==================================================================
+
+virtnet> traceroute H1 h4.virt
+[H1] traceroute to h4.virt (192.168.3.10), 12 hops max
+   * R1  TTL   dropped 192.168.1.10 > 192.168.3.10 : TTL expired, sending ICMP Time Exceeded
+   * R3  TTL   dropped 192.168.1.10 > 192.168.3.10 : TTL expired, sending ICMP Time Exceeded
+[H1]  1  R1 (192.168.1.1)             10.98 ms
+[H1]  2  R3 (10.0.13.2)               5.29 ms
+[H1]  3  H4 (192.168.3.10)            3.92 ms  <- destination reached
+
+==================================================================
+ STEP 4 - application message between hosts
+==================================================================
+
+virtnet> msg H1 h3.virt hello from H1 across the virtual network
+   * R2  DNS   query h3.virt from 192.168.1.10 -> 192.168.2.10
+[H3] MESSAGE from H1 (192.168.1.10): hello from H1 across the virtual network
+   * H1  DNS   resolved h3.virt = 192.168.2.10 (cached)
+[H1] message delivered to H3 (192.168.2.10) (ack received)
+
+==================================================================
+ STEP 5 - FAULT: cut the R1-R3 link; routes reconverge through R2
+==================================================================
+
+virtnet> cutlink R1 R3
+   * R1  ROUTE 10.0.13.0/30 interface eth2 down -> unreachable
+   * R1  ROUTE 192.168.3.0/24 interface eth2 down -> unreachable
+   * R1  LINK  eth2 down
+   * R3  ROUTE 10.0.13.0/30 interface eth1 down -> unreachable
+   * R3  ROUTE 192.168.1.0/24 interface eth1 down -> unreachable
+   * R3  ROUTE 10.0.12.0/30 interface eth1 down -> unreachable
+   * R3  LINK  eth1 down
+   * R2  ROUTE 10.0.13.0/30 metric 1 -> 16 via 10.0.12.1
+   * R1  ROUTE 192.168.3.0/24 metric 16 -> 2 via 10.0.12.2 (better path)
+   * R3  ROUTE 10.0.12.0/30 metric 16 -> 1 via 10.0.23.1 (better path)
+   * R3  ROUTE 192.168.1.0/24 metric 16 -> 2 via 10.0.23.1 (better path)
+   * R2  ROUTE 10.0.13.0/30 removed from table
+
+virtnet> routes R1
+[R1] Routing table of R1
+[R1]   C  192.168.1.0/24     directly connected   dev eth0  metric 0
+[R1]   R  192.168.2.0/24     via 10.0.12.2        dev eth1  metric 1
+[R1]   R  192.168.3.0/24     via 10.0.12.2        dev eth1  metric 2
+[R1]   C  10.0.12.0/30       directly connected   dev eth1  metric 0
+[R1]   C  10.0.13.0/30       directly connected   dev eth2  metric 16 (unreachable)
+[R1]   R  10.0.23.0/30       via 10.0.12.2        dev eth1  metric 1
+
+virtnet> ping H1 h4.virt 3
+[H1] PING h4.virt (192.168.3.10) 32 bytes of data
+[H1] Reply from 192.168.3.10: seq=1 ttl=61 time=5.47 ms
+[H1] Reply from 192.168.3.10: seq=2 ttl=61 time=13.37 ms
+[H1] Reply from 192.168.3.10: seq=3 ttl=61 time=3.76 ms
+[H1] --- h4.virt ping statistics: 3 sent, 3 received, 0% loss
+
+virtnet> traceroute H1 h4.virt
+[H1] traceroute to h4.virt (192.168.3.10), 12 hops max
+   * R1  TTL   dropped 192.168.1.10 > 192.168.3.10 : TTL expired, sending ICMP Time Exceeded
+   * R2  TTL   dropped 192.168.1.10 > 192.168.3.10 : TTL expired, sending ICMP Time Exceeded
+   * R3  TTL   dropped 192.168.1.10 > 192.168.3.10 : TTL expired, sending ICMP Time Exceeded
+[H1]  1  R1 (192.168.1.1)             1.58 ms
+[H1]  2  R2 (10.0.12.2)               2.12 ms
+[H1]  3  R3 (10.0.23.2)               3.11 ms
+[H1]  4  H4 (192.168.3.10)            11.29 ms  <- destination reached
+
+virtnet> restorelink R1 R3
+   * R1  ROUTE 10.0.13.0/30 interface eth2 up -> connected
+   * R1  LINK  eth2 up
+   * R3  ROUTE 10.0.13.0/30 interface eth1 up -> connected
+   * R3  LINK  eth1 up
+   * R2  ROUTE 10.0.13.0/30 learned via 10.0.23.2 metric 1
+   * R1  ROUTE 192.168.3.0/24 metric 2 -> 1 via 10.0.13.2 (better path)
+   * R3  ROUTE 192.168.1.0/24 metric 2 -> 1 via 10.0.13.1 (better path)
+
+virtnet> traceroute H1 h4.virt
+[H1] traceroute to h4.virt (192.168.3.10), 12 hops max
+   * R1  TTL   dropped 192.168.1.10 > 192.168.3.10 : TTL expired, sending ICMP Time Exceeded
+[H1]  1  R1 (192.168.1.1)             2.38 ms
+   * R3  TTL   dropped 192.168.1.10 > 192.168.3.10 : TTL expired, sending ICMP Time Exceeded
+[H1]  2  R3 (10.0.13.2)               2.08 ms
+[H1]  3  H4 (192.168.3.10)            1.25 ms  <- destination reached
+
+==================================================================
+ STEP 6 - COUNT-TO-INFINITY: split horizon OFF, then cut R3's LAN link (H4's subnet)
+==================================================================
+
+virtnet> splithorizon off
+
+virtnet> cutlink R3 SW3
+   * R1  LOG   split horizon = OFF (no poison, no triggered updates)
+   * R3  LOG   split horizon = OFF (no poison, no triggered updates)
+   * R2  LOG   split horizon = OFF (no poison, no triggered updates)
+   * SW3 LINK  p2 down
+   * R3  ROUTE 192.168.3.0/24 interface eth0 down -> unreachable
+   * R3  LINK  eth0 down
+   * R3  ROUTE 192.168.3.0/24 learned via 10.0.23.1 metric 2 (replaces failed connected route)
+   * R2  ROUTE 192.168.3.0/24 metric 1 -> 3 via 10.0.23.2
+   * R1  ROUTE 192.168.3.0/24 metric 1 -> 3 via 10.0.13.2
+   * R3  ROUTE 192.168.3.0/24 metric 2 -> 4 via 10.0.23.1
+   * R1  ROUTE 192.168.3.0/24 metric 3 -> 5 via 10.0.13.2
+   * R2  ROUTE 192.168.3.0/24 metric 3 -> 5 via 10.0.23.2
+
+virtnet> ping H1 h4.virt 2
+[H1] PING h4.virt (192.168.3.10) 32 bytes of data
+   * R3  TTL   dropped 192.168.1.10 > 192.168.3.10 : TTL expired, sending ICMP Time Exceeded
+[H1] From R3 (10.0.23.2): seq=1 Time to live exceeded
+   * R3  ROUTE 192.168.3.0/24 metric 4 -> 6 via 10.0.23.1
+   * R3  TTL   dropped 192.168.1.10 > 192.168.3.10 : TTL expired, sending ICMP Time Exceeded
+[H1] From R3 (10.0.23.2): seq=2 Time to live exceeded
+[H1] --- h4.virt ping statistics: 2 sent, 0 received, 100% loss
+
+(waiting for metrics to count up to 16 ... watch the ROUTE lines above)
+   * R1  ROUTE 192.168.3.0/24 metric 5 -> 7 via 10.0.13.2
+   * R2  ROUTE 192.168.3.0/24 metric 5 -> 7 via 10.0.23.2
+   * R3  ROUTE 192.168.3.0/24 metric 6 -> 8 via 10.0.23.1
+   * R1  ROUTE 192.168.3.0/24 metric 7 -> 9 via 10.0.13.2
+   * R2  ROUTE 192.168.3.0/24 metric 7 -> 9 via 10.0.23.2
+   * R3  ROUTE 192.168.3.0/24 metric 8 -> 10 via 10.0.23.1
+   * R1  ROUTE 192.168.3.0/24 metric 9 -> 11 via 10.0.13.2
+   * R2  ROUTE 192.168.3.0/24 metric 9 -> 11 via 10.0.23.2
+   * R3  ROUTE 192.168.3.0/24 metric 10 -> 12 via 10.0.23.1
+   * R1  ROUTE 192.168.3.0/24 metric 11 -> 13 via 10.0.13.2
+   * R2  ROUTE 192.168.3.0/24 metric 11 -> 13 via 10.0.23.2
+   * R3  ROUTE 192.168.3.0/24 metric 12 -> 14 via 10.0.23.1
+   * R1  ROUTE 192.168.3.0/24 metric 13 -> 15 via 10.0.13.2
+   * R2  ROUTE 192.168.3.0/24 metric 13 -> 15 via 10.0.23.2
+   * R3  ROUTE 192.168.3.0/24 metric 14 -> 16 via 10.0.23.1
+   * R3  ROUTE 192.168.3.0/24 removed from table
+   * R1  ROUTE 192.168.3.0/24 timed out (no update from 10.0.13.2), marked unreachable
+   * R2  ROUTE 192.168.3.0/24 timed out (no update from 10.0.23.2), marked unreachable
+
+virtnet> routes R1
+[R1] Routing table of R1
+[R1]   C  192.168.1.0/24     directly connected   dev eth0  metric 0
+[R1]   R  192.168.2.0/24     via 10.0.12.2        dev eth1  metric 1
+[R1]   R  192.168.3.0/24     via 10.0.13.2        dev eth2  metric 16 (unreachable)
+[R1]   C  10.0.12.0/30       directly connected   dev eth1  metric 0
+[R1]   C  10.0.13.0/30       directly connected   dev eth2  metric 0
+[R1]   R  10.0.23.0/30       via 10.0.12.2        dev eth1  metric 1
+
+==================================================================
+ STEP 7 - Same failure with POISON REVERSE + triggered updates: converges immediately
+==================================================================
+
+virtnet> restorelink R3 SW3
+   * SW3 LINK  p2 up
+   * R3  ROUTE 192.168.3.0/24 interface eth0 up -> connected
+   * R3  LINK  eth0 up
+
+virtnet> splithorizon poison
+   * R1  LOG   split horizon = poison reverse + triggered updates
+   * R2  LOG   split horizon = poison reverse + triggered updates
+   * R3  LOG   split horizon = poison reverse + triggered updates
+   * R2  ROUTE 192.168.3.0/24 metric 16 -> 1 via 10.0.23.2
+   * R1  ROUTE 192.168.3.0/24 metric 16 -> 1 via 10.0.13.2
+
+virtnet> cutlink R3 SW3
+   * SW3 LINK  p2 down
+   * R3  ROUTE 192.168.3.0/24 interface eth0 down -> unreachable
+   * R3  LINK  eth0 down
+   * R1  ROUTE 192.168.3.0/24 metric 1 -> 16 via 10.0.13.2
+   * R2  ROUTE 192.168.3.0/24 metric 1 -> 16 via 10.0.23.2
+
+virtnet> routes R1
+[R1] Routing table of R1
+[R1]   C  192.168.1.0/24     directly connected   dev eth0  metric 0
+[R1]   R  192.168.2.0/24     via 10.0.12.2        dev eth1  metric 1
+[R1]   R  192.168.3.0/24     via 10.0.13.2        dev eth2  metric 16 (unreachable)
+[R1]   C  10.0.12.0/30       directly connected   dev eth1  metric 0
+[R1]   C  10.0.13.0/30       directly connected   dev eth2  metric 0
+[R1]   R  10.0.23.0/30       via 10.0.12.2        dev eth1  metric 1
+
+virtnet> ping H1 h4.virt 2
+[H1] PING h4.virt (192.168.3.10) 32 bytes of data
+[H1] From R1 (192.168.1.1): seq=1 Destination unreachable (network)
+   * R1  ROUTE no route to 192.168.3.10, sending ICMP Destination Unreachable
+   * R1  ROUTE no route to 192.168.3.10, sending ICMP Destination Unreachable
+[H1] From R1 (192.168.1.1): seq=2 Destination unreachable (network)
+[H1] --- h4.virt ping statistics: 2 sent, 0 received, 100% loss
+
+virtnet> restorelink R3 SW3
+   * SW3 LINK  p2 up
+   * R3  ROUTE 192.168.3.0/24 interface eth0 up -> connected
+   * R3  LINK  eth0 up
+   * R2  ROUTE 192.168.3.0/24 metric 16 -> 1 via 10.0.23.2
+   * R1  ROUTE 192.168.3.0/24 metric 16 -> 1 via 10.0.13.2
+
+==================================================================
+ STEP 8 - Router crash: kill R2, neighbours time out its routes
+==================================================================
+
+virtnet> kill R2
+   * R2  STATE down
+   * R1  ROUTE 192.168.2.0/24 timed out (no update from 10.0.12.2), marked unreachable
+   * R1  ROUTE 10.0.23.0/30 timed out (no update from 10.0.12.2), marked unreachable
+   * R3  ROUTE 10.0.12.0/30 timed out (no update from 10.0.23.1), marked unreachable
+   * R3  ROUTE 192.168.2.0/24 timed out (no update from 10.0.23.1), marked unreachable
+
+virtnet> routes R1
+[R1] Routing table of R1
+[R1]   C  192.168.1.0/24     directly connected   dev eth0  metric 0
+[R1]   R  192.168.2.0/24     via 10.0.12.2        dev eth1  metric 16 (unreachable)
+[R1]   R  192.168.3.0/24     via 10.0.13.2        dev eth2  metric 1
+[R1]   C  10.0.12.0/30       directly connected   dev eth1  metric 0
+[R1]   C  10.0.13.0/30       directly connected   dev eth2  metric 0
+[R1]   R  10.0.23.0/30       via 10.0.12.2        dev eth1  metric 16 (unreachable)
+
+virtnet> ping H1 h4.virt 2
+[H1] PING h4.virt (192.168.3.10) 32 bytes of data
+[H1] Reply from 192.168.3.10: seq=1 ttl=62 time=1.50 ms
+   * R3  ROUTE 10.0.12.0/30 metric 16 -> 1 via 10.0.13.1 (better path)
+   * R1  ROUTE 10.0.23.0/30 metric 16 -> 1 via 10.0.13.2 (better path)
+[H1] Reply from 192.168.3.10: seq=2 ttl=62 time=0.90 ms
+[H1] --- h4.virt ping statistics: 2 sent, 2 received, 0% loss
+
+virtnet> ping H1 192.168.2.10 1
+[H1] PING 192.168.2.10 (192.168.2.10) 32 bytes of data
+   * R1  ROUTE no route to 192.168.2.10, sending ICMP Destination Unreachable
+[H1] From R1 (192.168.1.1): seq=1 Destination unreachable (network)
+[H1] --- 192.168.2.10 ping statistics: 1 sent, 0 received, 100% loss
+
+virtnet> revive R2
+   * R2  STATE up
+   * R3  ROUTE 192.168.2.0/24 metric 16 -> 1 via 10.0.23.1
+   * R1  ROUTE 192.168.2.0/24 metric 16 -> 1 via 10.0.12.2
+   * R2  ROUTE 10.0.13.0/30 learned via 10.0.23.2 metric 1
+   * R2  ROUTE 192.168.1.0/24 learned via 10.0.23.2 metric 2
+   * R2  ROUTE 192.168.3.0/24 learned via 10.0.23.2 metric 1
+   * R2  ROUTE 192.168.1.0/24 metric 2 -> 1 via 10.0.12.1 (better path)
+
+virtnet> ping H1 192.168.2.10 2
+[H1] PING 192.168.2.10 (192.168.2.10) 32 bytes of data
+[H1] Reply from 192.168.2.10: seq=1 ttl=62 time=2.49 ms
+[H1] Reply from 192.168.2.10: seq=2 ttl=62 time=2.57 ms
+[H1] --- 192.168.2.10 ping statistics: 2 sent, 2 received, 0% loss
+
+==================================================================
+ DEMO COMPLETE
+==================================================================
